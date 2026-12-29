@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from compare_artifacts import all_values_equivalent
 from project_facts_common import SEVERITY_RANK, STATUS_VALUES, read_json, sha256_file, write_json_idempotent
 
 
@@ -204,6 +205,12 @@ def semantic_findings(ledger: dict[str, Any]) -> list[Finding]:
                         fact_id,
                     )
                 )
+        if status in {"CONSISTENT", "EQUIVALENT"} and len(variants) > 1 and all(
+            "canonical_unit" in v and v.get("value_type") in {"number", "percentage"} for v in variants
+        ):
+            candidates = [dict(v, key=fact.get("key")) for v in variants]
+            if not all_values_equivalent(candidates):
+                findings.append(Finding("ERROR", "UNIT_CONFLICT", "Numeric variants disagree after unit conversion.", fact_id))
         referenced: set[str] = set()
         for variant in variants:
             refs = variant.get("evidence_ids") or []

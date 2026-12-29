@@ -39,12 +39,12 @@ def canonical_matches_variant(fact: dict[str, Any], canonical_value: Any) -> boo
             "normalized_value": variant.get("normalized_value"),
             "resolution": "0",
             "canonical_value": variant.get("value"),
-            "canonical_unit": variant.get("unit"),
+            "canonical_unit": variant.get("canonical_unit", variant.get("unit")),
             "value_type": variant.get("value_type"),
         }
         if canonical["kind"] == variant_normalized["kind"] and values_equivalent(canonical, variant_normalized):
             return True
-        if variant.get("value") == canonical_value:
+        if canonical["kind"] != "number" and variant.get("value") == canonical_value:
             return True
     return False
 
@@ -52,6 +52,9 @@ def canonical_matches_variant(fact: dict[str, Any], canonical_value: Any) -> boo
 def merge_confirmed(existing: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
     merged = copy.deepcopy(current)
     merged["canonical_value"] = copy.deepcopy(existing.get("canonical_value"))
+    for field in ("unit", "value_type"):
+        if field in existing:
+            merged[field] = existing[field]
     merged["decision"] = copy.deepcopy(existing.get("decision"))
     merged["notes"] = list(dict.fromkeys(list(merged.get("notes", [])) + ["Preserved a prior human-confirmed decision."]))
     if not canonical_matches_variant(merged, merged.get("canonical_value")):

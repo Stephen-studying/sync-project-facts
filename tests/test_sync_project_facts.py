@@ -19,7 +19,8 @@ SCHEMA = ROOT / "schemas" / "project-facts.schema.json"
 FIXTURES = ROOT / "tests" / "fixtures" / "中文项目"
 sys.path.insert(0, str(SCRIPTS))
 
-from build_fact_ledger import build_ledger_data
+from build_fact_ledger import build_ledger_data, merge_confirmed
+from render_sync_report import render_matrix
 from compare_artifacts import add_missing_requirements, compare_candidates
 from extract_evidence import block, candidates_from_block, extract_docx, extract_json, extract_pptx, extract_xlsx, extract_yaml
 from project_facts_common import read_json, stable_id
@@ -147,6 +148,53 @@ class ConflictRuleTests(unittest.TestCase):
         )[0]
         self.assertEqual(fact["status"], "EQUIVALENT")
         self.assertEqual(fact["unit"], "s")
+
+    def test_numeric_values_do_not_fall_back_to_raw_aliases(self):
+        million = candidate(1, index=0, key="parameters", unit="M")
+        thousand = candidate(1, index=1, key="parameters", unit="K")
+        fact = compare_candidates([million, thousand])[0]
+        self.assertEqual(fact["status"], "CONTRADICTED")
+        self.assertIsNone(fact["canonical_value"])
+        self.assertEqual({v["unit"] for v in fact["variants"]}, {"M", "K"})
+        ledger = build_ledger_data(comparison_payload([fact]))
+        report = render_matrix(ledger)
+        self.assertIn("1 M (1000000 parameters)", report)
+        self.assertIn("1 K (1000 parameters)", report)
+        self.assertNotIn("1 parameters", report)
+        ledger["facts"][0]["status"] = "EQUIVALENT"
+        findings = validate_ledger(ledger, read_json(SCHEMA))
+        self.assertIn("UNIT_CONFLICT", {f.code for f in findings})
+        thousand["value"] = 1000
+        self.assertEqual(compare_candidates([million, thousand])[0]["status"], "EQUIVALENT")
+
+    def test_points_do_not_become_relative_percentages(self):
+        def metric(index, unit):
+            source = {"source_path": f"{index}.md", "source_type": "markdown",
+                      "source_hash": str(index) * 64, "modified_at": "2026-01-01T00:00:00Z"}
+            item = block("line 1", f"| 性能提升 10{unit} |", "result_table")
+            return candidates_from_block(source, item)[0]
+
+        for unit in ("percentage points", "percentage point", "pp", "个百分点", "百分点"):
+            with self.subTest(unit=unit):
+                points = metric(1, unit)
+                self.assertEqual(points["unit"], unit)
+                fact = compare_candidates([metric(0, "%"), points])[0]
+                self.assertEqual(fact["status"], "UNRESOLVED")
+                self.assertIsNone(fact["canonical_value"])
+                self.assertIn(compare_candidates([metric(0, "pp"), points])[0]["status"],
+                              {"CONSISTENT", "EQUIVALENT"})
+
+    def test_same_normalized_number_requires_compatible_units(self):
+        left = candidate(1, index=0, key="latency", unit="s")
+        right = candidate(1, index=1, key="latency", unit="bytes")
+        self.assertEqual(compare_candidates([left, right])[0]["status"], "CONTRADICTED")
+
+    def test_prior_confirmed_unit_survives_changes(self):
+        prior = compare_candidates([candidate(10, index=0, key="performance_improvement", unit="%")])[0]
+        newer = compare_candidates([candidate(10, index=1, key="performance_improvement", unit="pp")])[0]
+        merged = merge_confirmed(prior, newer)
+        self.assertEqual(merged["status"], "CONTRADICTED")
+        self.assertEqual(merged["unit"], "%")
 
     def test_rgb_and_ir_are_scoped_difference(self) -> None:
         fact = compare_candidates(
