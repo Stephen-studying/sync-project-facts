@@ -35,7 +35,7 @@ METRIC_PATTERN = re.compile(
     r"性能提升|performance\s+improvement)"
     r"(?:\s*[（(][^）)]{0,80}[）)])?\s*(?:=|:|：|为|达到|is|was|提升(?:了)?)?\s*"
     r"(?P<value>[+-]?\d+(?:\.\d+)?)\s*"
-    r"(?P<unit>%|percent|percentage\s*points?|pp|ms|s|fps|gflops?|mflops?|k|m|b|mb|gb)?",
+    r"(?P<unit>%|个百分点|百分点|(?:percentage\s*points?|percentage|percent|pp|ms|s|fps|gflops?|mflops?|mb|gb|k|m|b)(?![a-z]))?",
     re.IGNORECASE,
 )
 NAME_PATTERN = re.compile(
@@ -489,13 +489,13 @@ def infer_value_type(value: Any, unit: str | None = None) -> str:
     if isinstance(value, bool):
         return "boolean"
     if isinstance(value, (int, float)):
-        return "percentage" if unit and unit.casefold() in {"%", "percent", "pp"} else "number"
+        return "percentage" if unit and unit.casefold() in {"%", "percent", "percentage"} else "number"
     if isinstance(value, list):
         return "list"
     if isinstance(value, dict):
         return "object"
     text = normalize_space(value)
-    if unit and unit.casefold() in {"%", "percent", "percentage points", "pp"}:
+    if unit and unit.casefold() in {"%", "percent", "percentage"}:
         return "percentage"
     if re.fullmatch(r"[+-]?\d+(?:\.\d+)?%", text):
         return "percentage"
@@ -586,7 +586,7 @@ def make_candidate(
     }.get(evidence["evidence_kind"], "summary")
     candidate = {
         "candidate_id": stable_id(
-            "candidate", category, key, value, scope or {}, source["source_hash"], item["locator"]
+            "candidate", category, key, value, unit, scope or {}, source["source_hash"], item["locator"]
         ),
         "category": category,
         "key": key,
@@ -659,7 +659,7 @@ def candidates_from_block(source: dict[str, Any], item: dict[str, Any]) -> list[
                 category="metric",
                 key=key,
                 value=value,
-                value_type="percentage" if unit and unit.casefold() in {"%", "percent", "pp"} else "number",
+                value_type="percentage" if unit and unit.casefold() in {"%", "percent", "percentage"} else "number",
                 unit=unit,
                 scope=infer_scope(text, definition),
                 requires_support=requires_support,

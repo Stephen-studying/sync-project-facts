@@ -145,15 +145,24 @@ def normalize_value(candidate: dict[str, Any]) -> dict[str, Any]:
         scale = Decimal("1")
         canonical_unit = candidate.get("unit")
         value_type = candidate.get("value_type", "number")
-        if unit in {"%", "percent", "percentage", "percentagepoints", "pp"}:
+        if unit in {"pp", "percentagepoint", "percentagepoints", "个百分点", "百分点"}:
+            # An absolute change in points cannot be compared to a relative change
+            # without knowing the baseline. Preserve the original point scale.
+            canonical_unit = "pp"
+            value_type = "number"
+        elif unit in {"%", "percent", "percentage"} or (not unit and str(value).strip().endswith("%")):
             scale = Decimal("0.01")
             canonical_unit = "%"
             value_type = "percentage"
-        elif key in RATIO_METRICS:
+        elif key in RATIO_METRICS and not unit:
             if abs(number) > 1:
                 scale = Decimal("0.01")
             canonical_unit = "%"
             value_type = "percentage"
+        elif key == "parameters" and not unit:
+            canonical_unit = "parameters"
+        elif key == "flops" and not unit:
+            canonical_unit = "FLOPs"
         elif unit in {"ms", "millisecond", "milliseconds"}:
             scale = Decimal("0.001")
             canonical_unit = "s"
@@ -229,6 +238,8 @@ def values_equivalent(left: dict[str, Any], right: dict[str, Any]) -> bool:
         return False
     if left["kind"] != "number":
         return left["comparison_key"] == right["comparison_key"]
+    if unit_token(left["canonical_unit"]) != unit_token(right["canonical_unit"]):
+        return False
     left_value = Decimal(left["comparison_key"])
     right_value = Decimal(right["comparison_key"])
     if left_value == right_value:
@@ -251,7 +262,7 @@ def all_values_equivalent(candidates: list[dict[str, Any]]) -> bool:
     for index, value in enumerate(normalized[1:], start=1):
         if values_equivalent(first, value):
             continue
-        if aliases_for(candidates[0]) & aliases_for(candidates[index]):
+        if first["kind"] == value["kind"] == "string" and aliases_for(candidates[0]) & aliases_for(candidates[index]):
             continue
         return False
     return True
@@ -328,7 +339,9 @@ def make_variants(candidates: list[dict[str, Any]]) -> tuple[list[dict[str, Any]
                 "value": candidate.get("value"),
                 "normalized_value": normalized["normalized_value"],
                 "value_type": normalized["value_type"],
-                "unit": normalized["canonical_unit"],
+                "unit": candidate.get("unit"),
+                "canonical_unit": normalized["canonical_unit"],
+                "canonical_value": normalized["canonical_value"],
                 "scope": normalize_scope(candidate.get("scope")),
                 "lifecycle": candidate.get("lifecycle", "unspecified"),
                 "source_authority": candidate.get("source_authority", "summary"),
@@ -443,7 +456,7 @@ def compare_group(candidates: list[dict[str, Any]]) -> dict[str, Any]:
         decision_state = "pending"
 
     variants, evidence = make_variants(candidates)
-    normalized_first = normalize_value(candidates[0])
+    normalized_first = normalize_value(current[0] if status == "STALE" else candidates[0])
     aliases = sorted({alias for candidate in candidates for alias in candidate.get("aliases", [])}, key=str.casefold)
     decision = {
         "state": decision_state,

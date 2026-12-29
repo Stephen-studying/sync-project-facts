@@ -57,6 +57,14 @@ def value_with_unit(value: Any, unit: Any) -> str:
     return rendered
 
 
+def variant_text(variant: dict[str, Any]) -> str:
+    original = value_with_unit(variant.get("value"), variant.get("unit"))
+    if "canonical_value" not in variant:
+        return original
+    canonical = value_with_unit(variant["canonical_value"], variant.get("canonical_unit"))
+    return original if canonical == original else f"{original} ({canonical})"
+
+
 def evidence_text(fact: dict[str, Any]) -> str:
     items = []
     for evidence in fact.get("evidence", []):
@@ -68,7 +76,7 @@ def material_values(fact: dict[str, Any]) -> dict[str, list[str]]:
     evidence = {item["evidence_id"]: item for item in fact.get("evidence", [])}
     values: dict[str, list[str]] = defaultdict(list)
     for variant in fact.get("variants", []):
-        rendered = value_with_unit(variant.get("value"), variant.get("unit"))
+        rendered = variant_text(variant)
         scope = variant.get("scope") or {}
         if scope:
             rendered += f" [{md(scope)}]"
@@ -103,7 +111,7 @@ def render_ledger(ledger: dict[str, Any]) -> str:
     rows = []
     for fact in ledger.get("facts", []):
         candidates = "<br>".join(
-            value_with_unit(variant.get("value"), variant.get("unit")) for variant in fact.get("variants", [])
+            variant_text(variant) for variant in fact.get("variants", [])
         )
         canonical = value_with_unit(fact.get("canonical_value"), fact.get("unit"))
         if fact.get("canonical_value") is None:
@@ -136,7 +144,7 @@ def render_matrix(ledger: dict[str, Any]) -> str:
             b_parts.append(f"**{md(path)}**: {rendered}")
         canonical = value_with_unit(fact.get("canonical_value"), fact.get("unit"))
         if fact.get("canonical_value") is None:
-            canonical = " / ".join(value_with_unit(v.get("value"), v.get("unit")) for v in fact.get("variants", []))
+            canonical = " / ".join(variant_text(v) for v in fact.get("variants", []))
         rows.append(
             [
                 fact_label(fact),

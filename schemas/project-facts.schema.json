@@ -242,6 +242,8 @@
         "variant_id": { "type": "string", "pattern": "^variant-[a-f0-9]{16}$" },
         "value": true,
         "normalized_value": true,
+        "canonical_value": true,
+        "canonical_unit": { "type": ["string", "null"] },
         "value_type": {
           "type": "string",
           "enum": ["string", "number", "percentage", "date", "version", "boolean", "list", "object", "null"]
